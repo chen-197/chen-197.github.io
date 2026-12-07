@@ -82,7 +82,7 @@ src/
 
 * * *
 
-### 2\. Tensor 不是数组，而是带着历史的对象
+### 2\. Tensor ：带着历史的对象
 
 最容易被低估的是 Tensor。
 
@@ -432,7 +432,7 @@ impl Module for Linear {
 }
 ```
 
-这里的重点不是“有���有 bias”，而是同一个语义在不同模式下走不同路径：训练路径要保留计算图；推理路径则尽量减少图节点和中间分配。
+这里的重点不是“有没有 bias”，而是同一个语义在不同模式下走不同路径：训练路径要保留计算图；推理路径则尽量减少图节点和中间分配。
 
 自回归生成每次只处理一个新 token。此时很多大矩阵乘会退化成 matvec。Lumen 在 Linear 里专门提供了 `forward_decode_slice_no_bias_into` 这类函数，用输入 slice 和输出 buffer 直接走推理热路径，避免额外 Tensor 包装和中间分配。
 
@@ -450,7 +450,7 @@ impl Module for Linear {
 
 * * *
 
-### 9\. Loss 与 Optimizer：训练闭环终于合上
+### 9\. Loss 与 Optimizer：合上训练闭环
 
 一个库只有 forward，还不能叫训练框架。它必须有 loss，也必须有 optimizer。
 
@@ -634,7 +634,7 @@ strict device execution 的意义是：让问题暴露出来，而不是藏起�
 
 * * *
 
-### 12\. 从普通网络到 Llama：模型层开始有了性格
+### 12\. 从普通网络到 Llama：模型层的示例
 
 前面的部分可以支撑一个普通 MLP。但 Lumen 更有意思的地方，是它实现了 Llama 风格的 decoder。
 
@@ -779,7 +779,7 @@ Lumen 的 Llama 实现里明确区分了 eval/no\_grad 路径和训练路径。S
 
 * * *
 
-### 15\. Rust-first，不是 Rust-only：CPU 与 CUDA 的边界
+### 15\. Rust-first，不是 Rust-only：CPU 与 CUDA 的边界（以及，将来可能加入的其他语言）
 
 Lumen 的 README 用一句话给项目定了很准确的位置：Rust-first, not Rust-only。
 
@@ -1504,7 +1504,7 @@ $$y = f(x;\\theta)$$
 
 $$\\theta^\* = \\arg\\min\_\\theta L(f(x;\\theta), y)$$
 
-但一旦你真的开始写库，就会发现这两行公式背后是一整套系统。Tensor 要保存数据和历史，算子要同时处理前向和反向，Module 要组织参数，Optimizer 要推动参数变化，precision policy 要在速度和稳定之间折中，backend 要把抽象落到真实硬件上。
+但当你真的开始写库，就会发现这两行公式背后是一整套系统。Tensor 要保存数据和历史，算子要同时处理前向和反向，Module 要组织参数，Optimizer 要推动参数变化，precision policy 要在速度和稳定之间折中，backend 要把抽象落到真实硬件上。
 
 Lumen 的价值，恰好在于它把这些层次放在一个足够小、足够具体的 Rust 项目里。你可以从 `autograd.rs` 看到 Tensor 如何长出计算图；从 `ops/` 看到数学符号如何落成 kernel；从 `module.rs` 看到模型组件如何组织参数；从 `precision.rs` 看到 dtype 如何成为一套策略；从 `models/llama.rs` 看到现代 decoder 如何穿过整个库栈。
 

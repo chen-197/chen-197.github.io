@@ -2,9 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { loadPosts, loadPages } = require('./parser');
 const { createRenderer } = require('./renderer');
+const { replaceOutput } = require('./output');
 const {
   ensureDir,
-  emptyDir,
   copyDir,
   paginate,
   groupByField,
@@ -12,14 +12,18 @@ const {
 } = require('../utils');
 
 /**
- * 全量构建：扫描 content/ 下的 Markdown，生成纯静态站点到 dist/。
+ * 全量构建：扫描 Markdown，在新产物完整生成后替换输出目录。
  * options.dev     注入 livereload 脚本（本地预览用）
  * options.drafts  包含草稿文章
  */
-async function build(config, options = {}) {
+function build(config, options = {}) {
+  const outputDir = path.join(config.root, config.build.outputDir);
+  return replaceOutput(outputDir, (stagingDir) => generate(config, options, stagingDir));
+}
+
+async function generate(config, options, outputDir) {
   const root = config.root;
   const contentDir = path.join(root, config.build.contentDir);
-  const outputDir = path.join(root, config.build.outputDir);
   const themeDir = path.join(root, 'themes', config.build.theme);
 
   const posts = loadPosts(contentDir, { drafts: options.drafts });
@@ -30,7 +34,6 @@ async function build(config, options = {}) {
     dev: !!options.dev,
   });
 
-  emptyDir(outputDir);
   const urls = [];
 
   async function output(urlPath, html) {

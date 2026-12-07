@@ -7,7 +7,8 @@
     "build": "node src/cli.js build",
     "serve": "node src/cli.js serve",
     "new": "node src/cli.js new",
-    "admin": "node src/cli.js admin"
+    "admin": "node src/cli.js admin",
+    "test": "node --test"
   },
   "keywords": ["blog", "static-site-generator"],
   "author": "chen",
@@ -23,6 +24,7 @@
     "markdown-it": "^15.0.2",
     "markdown-it-anchor": "^10.0.0",
     "markdown-it-highlightjs": "^4.3.0",
-    "markdown-it-toc-done-right": "^4.2.0"
+    "markdown-it-toc-done-right": "^4.2.0",
+    "proper-lockfile": "^4.1.2"
   }
 }

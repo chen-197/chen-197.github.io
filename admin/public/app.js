@@ -40,7 +40,8 @@ async function loadList() {
     title.textContent = (p.draft ? '【草稿】' : '') + p.title;
     const meta = document.createElement('span');
     meta.className = 'item-meta';
-    meta.textContent = p.date;
+    // 列表按修改时间倒序，这里把修改时间也显示出来，便于核对顺序
+    meta.textContent = p.isUpdated ? `${p.date} · 改 ${p.updated}` : p.date;
     li.append(title, meta);
     li.onclick = () => openPost(p.file);
     ul.appendChild(li);
@@ -54,7 +55,9 @@ async function openPost(file) {
     state.current = file;
     $('#title').value = p.title;
     $('#date').value = p.date;
-    $('#updated').value = p.updated || '';
+    // 「更新于」不回填：留空表示保存时写入当前时间，当前值放在 placeholder 里提示
+    $('#updated').value = '';
+    $('#updated').placeholder = `留空 = 保存时间（当前 ${p.updated}）`;
     $('#tags').value = p.tags.join(', ');
     $('#categories').value = p.categories.join(', ');
     $('#draft').checked = p.draft;
@@ -73,6 +76,7 @@ function newPost() {
   $('#title').value = '';
   $('#date').value = fmtDate();
   $('#updated').value = '';
+  $('#updated').placeholder = '留空 = 创建时间';
   $('#tags').value = '';
   $('#categories').value = '';
   $('#draft').checked = true;
@@ -84,6 +88,8 @@ function newPost() {
 }
 
 async function save() {
+  const button = $('#save-btn');
+  if (button.disabled) return;
   const body = {
     file: state.current,
     title: $('#title').value.trim(),
@@ -95,23 +101,31 @@ async function save() {
     content: $('#content').value,
   };
   if (!body.title) return status('标题不能为空', true);
+  button.disabled = true;
+  let result;
   try {
-    const r = await api('/api/posts', { body });
-    state.current = r.file;
-    $('#delete-btn').style.display = '';
-    await loadList();
-    status(`已保存并重建站点（${r.posts} 篇文章）`);
+    result = await api('/api/posts', { body });
   } catch (err) {
-    status('保存失败：' + err.message, true);
+    return status('保存失败：' + err.message, true);
+  } finally {
+    button.disabled = false;
   }
+  state.current = result.file;
+  $('#delete-btn').style.display = '';
+  const message = result.buildError
+    ? `文章已保存，站点重建失败：${result.buildError}`
+    : `已保存并重建站点（${result.posts} 篇文章）`;
+  status(message, Boolean(result.buildError));
+  await loadList().catch((err) => status(`${message}。刷新文章列表失败：${err.message}`, true));
 }
 
 async function removePost() {
   if (!state.current || !confirm('确定删除这篇文章？此操作不可恢复。')) return;
   try {
-    await api('/api/posts/' + encodeURIComponent(state.current), { method: 'DELETE' });
+    const result = await api('/api/posts/' + encodeURIComponent(state.current), { method: 'DELETE' });
     newPost();
-    status('已删除并重建站点');
+    if (result.buildError) status(`文章已删除，站点重建失败：${result.buildError}`, true);
+    else status('已删除并重建站点');
   } catch (err) {
     status('删除失败：' + err.message, true);
   }

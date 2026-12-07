@@ -16,17 +16,18 @@ module.exports = {
   },
   dev: {
     port: 3000, // npm run serve 预览端口
+    outputDir: '.blog-preview', // 本地预览产物（含草稿）
   },
   admin: {
     port: 3100, // npm run admin 后台端口
   },
   // giscus 评论：按 https://giscus.app/zh-CN 指引生成后填入，enabled 置为 true
   giscus: {
-    enabled: false,
-    repo: '',
-    repoId: '',
+    enabled: true,
+    repo: 'chen-197/chen-197.github.io',
+    repoId: 'R_kgDOUbavzQ',
     category: 'Announcements',
-    categoryId: '',
+    categoryId: 'DIC_kwDOUbavzc4DFrSp',
     mapping: 'pathname',
     theme: 'light',
   },

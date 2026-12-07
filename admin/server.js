@@ -2,17 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
 const express = require('express');
-const matter = require('gray-matter');
 const dayjs = require('dayjs');
 const { build } = require('../src/core/generator');
+const { readMarkdown, readMarkdownDirectory, byUpdated, writeMarkdown } = require('../src/core/content');
 const { renderMarkdown } = require('../src/core/parser');
 const { slugify } = require('../src/utils');
 
-/**
- * 本地后台管理：文章 CRUD → 读写 content/posts/*.md → 保存即重建。
- * 只监听本机回环地址，是一个本地写作工具，不随站点部署。
- */
-function start(config) {
+function createApp(config) {
   const postsDir = path.join(config.root, config.build.contentDir, 'posts');
   fs.mkdirSync(postsDir, { recursive: true });
 
@@ -28,30 +24,20 @@ function start(config) {
 
   const rebuild = async () => {
     try {
-      return await build(config);
+      const { posts } = await build(config);
+      return { posts: posts.length };
     } catch (err) {
       console.error('[admin] 构建失败：', err.message);
-      return { posts: [] };
+      return { buildError: err.message };
     }
   };
 
-  // 文章列表（含草稿）
+  // 文章列表（含草稿）：按修改时间倒序，与站点列表同一套口径
   app.get('/api/posts', (req, res) => {
-    const posts = fs
-      .readdirSync(postsDir)
-      .filter((f) => f.endsWith('.md'))
-      .map((f) => {
-        const { data } = matter(fs.readFileSync(path.join(postsDir, f), 'utf8'));
-        return {
-          file: f,
-          title: data.title || f,
-          date: dayjs(data.date || f.slice(0, 10)).format('YYYY-MM-DD HH:mm'),
-          tags: [].concat(data.tags || []),
-          categories: [].concat(data.categories || []),
-          draft: !!data.draft,
-        };
-      })
-      .sort((a, b) => new Date(b.date) - new Date(a.date));
+    const posts = readMarkdownDirectory(postsDir).sort(byUpdated).map((post) => ({
+      ...editorMetadata(post),
+      title: post.data.title || post.file,
+    }));
     res.json(posts);
   });
 
@@ -59,16 +45,12 @@ function start(config) {
   app.get('/api/posts/:file', (req, res) => {
     try {
       const file = safeFile(req.params.file);
-      const { data, content } = matter(fs.readFileSync(path.join(postsDir, file), 'utf8'));
+      const post = readMarkdown(path.join(postsDir, file));
       res.json({
-        file,
-        title: data.title || '',
-        date: dayjs(data.date || file.slice(0, 10)).format('YYYY-MM-DD HH:mm'),
-        updated: data.updated ? dayjs(data.updated).format('YYYY-MM-DD HH:mm') : '',
-        tags: [].concat(data.tags || []),
-        categories: [].concat(data.categories || []),
-        draft: !!data.draft,
-        content,
+        ...editorMetadata(post),
+        title: post.data.title || '',
+        updated: post.data.updated ? formatDate(post.updated) : '',
+        content: post.content,
       });
     } catch (err) {
       res.status(404).json({ error: '文章不存在：' + err.message });
@@ -81,31 +63,37 @@ function start(config) {
       const { file, title, date, updated, tags, categories, draft, content } = req.body || {};
       if (!title || !title.trim()) return res.status(400).json({ error: '标题不能为空' });
 
-      const dateStr = dayjs(date || undefined).format('YYYY-MM-DD HH:mm');
-      let target = file ? safeFile(file) : `${dayjs(date || undefined).format('YYYY-MM-DD')}-${slugify(title) || 'untitled'}.md`;
+      const publishedAt = dayjs(date || undefined);
+      const manualUpdate = updated && String(updated).trim();
+      const updatedAt = manualUpdate ? dayjs(manualUpdate) : file ? dayjs() : publishedAt;
+      if (!publishedAt.isValid() || !updatedAt.isValid()) {
+        return res.status(400).json({ error: '日期或更新时间格式不正确' });
+      }
+
+      const stem = `${publishedAt.format('YYYY-MM-DD')}-${slugify(title) || 'untitled'}`;
+      let target = file ? safeFile(file) : `${stem}.md`;
 
       // 新建时避免覆盖同名文件
       if (!file) {
         let i = 1;
         while (fs.existsSync(path.join(postsDir, target))) {
-          target = target.replace(/\.md$/, `-${i++}.md`);
+          target = `${stem}-${i++}.md`;
         }
       }
 
       const data = {
         title: title.trim(),
-        date: dateStr,
+        date: formatDate(publishedAt),
+        updated: formatDate(updatedAt),
         tags: [].concat(tags || []),
         categories: [].concat(categories || []),
         draft: !!draft,
       };
-      // 修改时间：留空则交给构建时自动检测
-      if (updated && String(updated).trim()) data.updated = String(updated).trim();
-      fs.writeFileSync(path.join(postsDir, target), matter.stringify(content || '', data));
+      writeMarkdown(path.join(postsDir, target), content || '', data, { create: !file });
 
-      const info = await rebuild();
-      res.json({ file: target, posts: info.posts.length });
+      res.json({ file: target, ...await rebuild() });
     } catch (err) {
+      if (err.code === 'ENOENT') return res.status(404).json({ error: '文章已不存在' });
       res.status(500).json({ error: err.message });
     }
   });
@@ -115,8 +103,7 @@ function start(config) {
     try {
       const file = safeFile(req.params.file);
       fs.rmSync(path.join(postsDir, file));
-      await rebuild();
-      res.json({ ok: true });
+      res.json({ ok: true, ...await rebuild() });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -127,6 +114,20 @@ function start(config) {
     res.json({ html: renderMarkdown((req.body && req.body.content) || '') });
   });
 
+  return app;
+}
+
+function editorMetadata({ file, date, updated, isUpdated, tags, categories, draft }) {
+  return { file, date: formatDate(date), updated: formatDate(updated), isUpdated, tags, categories, draft };
+}
+
+function formatDate(value) {
+  return dayjs(value).format('YYYY-MM-DD HH:mm');
+}
+
+// 后台只监听本机回环地址，不随站点部署。
+function start(config) {
+  const app = createApp(config);
   const port = (config.admin && config.admin.port) || 3100;
   app.listen(port, '127.0.0.1', () => {
     console.log(`[admin] 后台管理：http://localhost:${port}`);
@@ -137,4 +138,4 @@ function start(config) {
   });
 }
 
-module.exports = { start };
+module.exports = { createApp, start };

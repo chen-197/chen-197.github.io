@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.blog-preview/
+.*.build/
 .zcode/
 *.log
 .DS_Store
